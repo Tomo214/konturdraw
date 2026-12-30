@@ -87,6 +87,21 @@ jobs:
         run: |
           $l = 7z l (Get-Item target/release/bundle/nsis/*.exe).FullName
           if (-not ($l | Select-String 'kw-cdr\.exe')) { $l; exit 1 }
+      # winget: Publisher wie im Manifest, Deinstallation läuft ohne Fenster durch
+      - name: Stille Installation und Deinstallation
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: |
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\KonturDraw'
+          $exe = "$env:LOCALAPPDATA\KonturDraw\konturdraw.exe"
+          Start-Process (Get-Item target/release/bundle/nsis/*.exe).FullName -ArgumentList '/S' -Wait
+          $u = Get-ItemProperty $key
+          $u | Format-List Publisher, UninstallString, QuietUninstallString
+          if ($u.Publisher -ne 'Tomo214' -or -not (Test-Path $exe)) { exit 1 }
+          Start-Process cmd -ArgumentList "/c `"$($u.QuietUninstallString)`"" -Wait
+          # Der Uninstaller startet sich aus %TEMP% neu, daher auf das Ergebnis warten
+          for ($i = 0; $i -lt 30 -and (Test-Path $key); $i++) { Start-Sleep 1 }
+          if ((Test-Path $key) -or (Test-Path $exe)) { 'Deinstallation unvollständig'; exit 1 }
       # Phase 6d: fertige App wirklich starten und über das DevTools-Protokoll der WebView2 steuern
       - name: Rauchtest der fertigen App
         if: ${{ !cancelled() }}
